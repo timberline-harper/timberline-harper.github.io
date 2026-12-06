@@ -1,0 +1,877 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ambulance Response Time Estimator</title>
+
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #090d16;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+
+    #mapCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+    }
+
+    .panel-scroll::-webkit-scrollbar {
+      width: 6px;
+    }
+    .panel-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .panel-scroll::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.3);
+      border-radius: 9999px;
+    }
+
+    .map-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 9999px;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      border: 2px solid #ffffff;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+      transform: translate(-50%, -50%);
+      white-space: nowrap;
+      user-select: none;
+    }
+
+    .pill-jc {
+      background: linear-gradient(135deg, #0284c7, #1d4ed8);
+      color: #ffffff;
+      padding: 4px 10px;
+      font-size: 11px;
+    }
+
+    .pill-s7 {
+      background: linear-gradient(135deg, #dc2626, #991b1b);
+      color: #ffffff;
+      padding: 4px 10px;
+      font-size: 11px;
+    }
+
+    .pill-home {
+      background: linear-gradient(135deg, #f59e0b, #d97706);
+      color: #0f172a;
+      width: 32px;
+      height: 32px;
+      font-size: 13px;
+    }
+  </style>
+</head>
+<body class="text-slate-100 antialiased">
+  <!-- Full-Viewport Google Map -->
+  <div id="mapCanvas" aria-label="Ambulance Response Time Estimator Map"></div>
+
+  <!-- Top-Right Map Controls -->
+  <div class="fixed top-3 right-3 z-20 flex flex-wrap items-center justify-end gap-2 max-w-[calc(100vw-1.5rem)]">
+    <div class="flex items-center rounded-xl bg-slate-950/90 backdrop-blur-md border border-slate-700/70 p-1 shadow-xl">
+      <label
+        for="mapTypeSelect"
+        class="hidden sm:inline-block px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400"
+      >
+        Map
+      </label>
+      <select
+        id="mapTypeSelect"
+        class="bg-slate-900 text-slate-100 text-xs font-medium rounded-lg px-2.5 py-1.5 border border-slate-700/60 focus:outline-none focus:ring-2 focus:ring-sky-500 cursor-pointer"
+      >
+        <option value="roadmap" selected>Roadmap</option>
+        <option value="terrain">Terrain</option>
+        <option value="hybrid">Hybrid</option>
+        <option value="satellite">Satellite</option>
+      </select>
+    </div>
+
+    <button
+      id="toggleCorridorBtn"
+      type="button"
+      class="flex items-center gap-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/40 px-3 py-2 text-xs font-semibold backdrop-blur-md shadow-xl transition cursor-pointer"
+    >
+      <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+      <span>Magnolia Rd</span>
+    </button>
+
+    <button
+      id="fitViewBtn"
+      type="button"
+      class="rounded-xl bg-slate-950/90 hover:bg-slate-800 text-slate-200 border border-slate-700/70 px-3 py-2 text-xs font-semibold backdrop-blur-md shadow-xl transition cursor-pointer"
+    >
+      Fit View
+    </button>
+  </div>
+
+  <!-- Left Estimator Panel -->
+  <aside
+    id="estimatorPanel"
+    class="fixed top-16 sm:top-3 left-3 z-20 w-[calc(100vw-1.5rem)] sm:w-[405px] max-h-[calc(100vh-5rem)] sm:max-h-[calc(100vh-1.5rem)] flex flex-col rounded-2xl bg-slate-950/92 backdrop-blur-xl border border-slate-700/75 shadow-2xl overflow-hidden"
+  >
+    <div class="px-4 py-3.5 bg-gradient-to-r from-slate-900 to-slate-800/90 border-b border-slate-800 flex items-center justify-between gap-2">
+      <div>
+        <h1 class="text-sm sm:text-base font-bold tracking-tight text-white">
+          Ambulance Response Time Estimator
+        </h1>
+        <p class="text-[11px] text-slate-400 mt-0.5">
+          Magnolia Rd &amp; Surrounding Areas &bull; Nederland, CO 80466
+        </p>
+      </div>
+      <button
+        id="togglePanelBtn"
+        type="button"
+        class="rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 px-2.5 py-1 text-xs font-semibold border border-slate-700 transition cursor-pointer shrink-0"
+      >
+        Hide
+      </button>
+    </div>
+
+    <div id="panelBody" class="panel-scroll overflow-y-auto p-4 space-y-4">
+      <!-- Address Input -->
+      <form id="addressForm" class="space-y-2.5">
+        <label for="addressInput" class="block text-xs font-semibold uppercase tracking-wider text-slate-300">
+          Property Address (Nederland, CO 80466)
+        </label>
+        <div class="flex gap-2">
+          <input
+            id="addressInput"
+            type="text"
+            value="4890 Magnolia Dr, Nederland, CO 80466"
+            placeholder="Enter street address in Nederland, CO 80466"
+            class="flex-1 min-w-0 rounded-xl bg-slate-900 border border-slate-700 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/30 px-3 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition"
+            required
+          />
+          <button
+            id="estimateBtn"
+            type="submit"
+            class="rounded-xl bg-red-600 hover:bg-red-500 active:bg-red-700 text-white font-semibold text-sm px-4 py-2.5 shadow-lg transition cursor-pointer shrink-0"
+          >
+            Estimate
+          </button>
+        </div>
+
+        <div>
+          <div class="text-[11px] font-medium text-slate-400 mb-1.5">
+            Sample Magnolia Rd &amp; Area Locations:
+          </div>
+          <div id="sampleChips" class="flex flex-wrap gap-1.5"></div>
+        </div>
+      </form>
+
+      <!-- Status / Error Message -->
+      <div id="statusBox" class="hidden rounded-xl px-3 py-2.5 text-xs border"></div>
+
+      <!-- Target Property Summary -->
+      <div id="propertyCard" class="hidden rounded-xl bg-slate-900/90 border border-slate-800 p-3">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-amber-400">
+              Target Property
+            </div>
+            <div id="propertyAddress" class="text-sm font-bold text-white mt-0.5 break-words"></div>
+            <div id="propertyCoords" class="text-[11px] font-mono text-slate-400 mt-0.5"></div>
+          </div>
+          <span
+            id="fastestPill"
+            class="rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 px-2 py-1 text-[11px] font-bold shrink-0"
+          ></span>
+        </div>
+      </div>
+
+      <!-- Station Estimates -->
+      <div class="space-y-2">
+        <div class="text-xs font-semibold uppercase tracking-wider text-slate-400">
+          Ambulance Origins &amp; Times
+        </div>
+        <div id="stationEstimates" class="space-y-2.5 text-xs text-slate-400">
+          Select a sample location or enter an address to calculate routes.
+        </div>
+      </div>
+
+      <!-- Emergency Disclaimer -->
+      <div class="rounded-xl bg-amber-950/35 border border-amber-500/30 p-3 text-[11px] leading-relaxed text-amber-100/90">
+        <strong class="text-amber-300">Emergency Notice: Call 911 for any emergency.</strong>
+        Estimates include a fixed +1.5 min dispatch allowance; mountain terrain, snow/ice, gravel roads, traffic, and unit availability affect actual response times.
+      </div>
+    </div>
+  </aside>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const GOOGLE_API_KEY = 'AIzaSyAGWXrjvRb7csqm65xJEwCChX6FjXQNgOo';
+      const DISPATCH_MINUTES = 1.5;
+
+      const STATIONS = {
+        justiceCenter: {
+          id: 'justiceCenter',
+          name: 'Boulder County Justice Center',
+          shortName: 'Justice Center',
+          address: 'Boulder County Justice Center (40.014508, -105.286047)',
+          lat: 40.014508,
+          lng: -105.286047,
+          color: '#2563eb',
+          badge: 'BCJC',
+          pillClass: 'pill-jc',
+        },
+        station7: {
+          id: 'station7',
+          name: 'Timberline Station 7',
+          shortName: 'Timberline Stn 7',
+          address: '660 CO-46, Black Hawk, CO 80422 (39.839964, -105.481318)',
+          lat: 39.839964,
+          lng: -105.481318,
+          color: '#dc2626',
+          badge: 'TFPD7',
+          pillClass: 'pill-s7',
+        },
+      };
+
+      const SAMPLE_PROPERTIES = [
+        {
+          label: '4890 Magnolia Dr, Nederland, CO 80466',
+          short: '4890 Magnolia Dr',
+          lat: 39.986310,
+          lng: -105.399860,
+        },
+        {
+          label: '1865 Magnolia Dr, Nederland, CO 80466',
+          short: '1865 Magnolia Dr',
+          lat: 39.994930,
+          lng: -105.362270,
+        },
+        {
+          label: '724 Magnolia Dr, Nederland, CO 80466',
+          short: '724 Magnolia Dr',
+          lat: 40.002630,
+          lng: -105.354400,
+        },
+        {
+          label: '6968 Magnolia Rd, Nederland, CO 80466',
+          short: '6968 Magnolia Rd',
+          lat: 39.969226,
+          lng: -105.432634,
+        },
+        {
+          label: '8050 Magnolia Dr, Nederland, CO 80466',
+          short: '8050 Magnolia Dr',
+          lat: 39.957794,
+          lng: -105.442886,
+        },
+      ];
+
+      let gMap = null;
+      let gInfoWindow = null;
+      let gStationOverlays = [];
+      let gRoutePolylines = [];
+      let gPropertyOverlay = null;
+      let latestResult = null;
+
+      function escapeHtml(text) {
+        return String(text)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function showStatus(kind, message) {
+        const box = document.getElementById('statusBox');
+        box.classList.remove(
+          'hidden',
+          'bg-sky-950/60',
+          'border-sky-500/40',
+          'text-sky-200',
+          'bg-red-950/60',
+          'border-red-500/40',
+          'text-red-200'
+        );
+        if (kind === 'error') {
+          box.classList.add('bg-red-950/60', 'border-red-500/40', 'text-red-200');
+        } else {
+          box.classList.add('bg-sky-950/60', 'border-sky-500/40', 'text-sky-200');
+        }
+        box.textContent = message;
+      }
+
+      function hideStatus() {
+        const box = document.getElementById('statusBox');
+        box.classList.add('hidden');
+        box.textContent = '';
+      }
+
+      function loadGoogleMaps() {
+        return new Promise((resolve, reject) => {
+          if (window.google && window.google.maps) {
+            resolve(window.google.maps);
+            return;
+          }
+          if (!GOOGLE_API_KEY) {
+            reject(new Error('Google Maps API key is missing.'));
+            return;
+          }
+          const existing = document.getElementById('gmaps-js-sdk');
+          if (existing) {
+            existing.addEventListener('load', () =>
+              window.google && window.google.maps
+                ? resolve(window.google.maps)
+                : reject(new Error('Google Maps failed to initialize.'))
+            );
+            existing.addEventListener('error', () =>
+              reject(new Error('Failed to load Google Maps JavaScript API.'))
+            );
+            return;
+          }
+
+          const script = document.createElement('script');
+          script.id = 'gmaps-js-sdk';
+          script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(GOOGLE_API_KEY)}&v=weekly`;
+          script.async = true;
+          script.defer = true;
+          script.onload = () => {
+            if (window.google && window.google.maps) {
+              resolve(window.google.maps);
+            } else {
+              reject(new Error('Google Maps API unavailable after load.'));
+            }
+          };
+          script.onerror = () =>
+            reject(new Error('Network or API key error loading Google Maps JavaScript API.'));
+          document.head.appendChild(script);
+        });
+      }
+
+      function createHtmlOverlay(position, html, zIndex, title, onClick) {
+        if (!gMap || !window.google || !window.google.maps) return null;
+
+        class PillOverlay extends window.google.maps.OverlayView {
+          constructor(pos, markup, z) {
+            super();
+            this.pos = pos;
+            this.markup = markup;
+            this.z = z;
+            this.el = null;
+          }
+
+          onAdd() {
+            const div = document.createElement('div');
+            div.style.position = 'absolute';
+            div.style.cursor = 'pointer';
+            div.style.zIndex = String(this.z || 100);
+            div.innerHTML = this.markup;
+            if (title) div.title = title;
+            if (onClick) {
+              div.addEventListener('click', (e) => {
+                e.stopPropagation();
+                onClick(div);
+              });
+            }
+            this.el = div;
+            this.getPanes().overlayMouseTarget.appendChild(div);
+          }
+
+          draw() {
+            if (!this.el) return;
+            const proj = this.getProjection();
+            if (!proj) return;
+            const pt = proj.fromLatLngToDivPixel(this.pos);
+            if (!pt) return;
+            this.el.style.left = `${pt.x}px`;
+            this.el.style.top = `${pt.y}px`;
+          }
+
+          onRemove() {
+            if (this.el && this.el.parentNode) {
+              this.el.parentNode.removeChild(this.el);
+            }
+            this.el = null;
+          }
+        }
+
+        const overlay = new PillOverlay(position, html, zIndex);
+        overlay.setMap(gMap);
+        return overlay;
+      }
+
+      async function initMap() {
+        const maps = await loadGoogleMaps();
+        const selectedType = document.getElementById('mapTypeSelect').value || 'roadmap';
+
+        gMap = new maps.Map(document.getElementById('mapCanvas'), {
+          center: { lat: 39.958, lng: -105.415 },
+          zoom: 11,
+          mapTypeId: selectedType,
+          mapTypeControl: false,
+          streetViewControl: false,
+          fullscreenControl: false,
+          zoomControl: true,
+          zoomControlOptions: {
+            position: maps.ControlPosition.RIGHT_BOTTOM,
+          },
+        });
+
+        gInfoWindow = new maps.InfoWindow();
+
+        gStationOverlays = Object.values(STATIONS).map((st) =>
+          createHtmlOverlay(
+            { lat: st.lat, lng: st.lng },
+            `<div class="map-pill ${st.pillClass}">${escapeHtml(st.badge)}</div>`,
+            500,
+            st.name,
+            (anchorEl) => {
+              gInfoWindow.setContent(
+                `<div style="color:#0f172a;font-size:12px;line-height:1.45;max-width:250px;">
+                  <div style="font-weight:700;font-size:13px;">${escapeHtml(st.name)}</div>
+                  <div>${escapeHtml(st.address)}</div>
+                  <div style="font-family:monospace;font-size:11px;color:#475569;margin-top:2px;">${st.lat.toFixed(6)}, ${st.lng.toFixed(6)}</div>
+                </div>`
+              );
+              gInfoWindow.setPosition({ lat: st.lat, lng: st.lng });
+              gInfoWindow.open({ map: gMap, anchor: anchorEl });
+            }
+          )
+        );
+      }
+
+      function fitMapToDefault() {
+        if (!gMap || !window.google || !window.google.maps) return;
+        const bounds = new window.google.maps.LatLngBounds();
+        SAMPLE_PROPERTIES.forEach((pt) => bounds.extend({ lat: pt.lat, lng: pt.lng }));
+        bounds.extend({ lat: STATIONS.justiceCenter.lat, lng: STATIONS.justiceCenter.lng });
+        bounds.extend({ lat: STATIONS.station7.lat, lng: STATIONS.station7.lng });
+        gMap.fitBounds(bounds, { top: 65, right: 65, bottom: 65, left: 430 });
+      }
+
+      function formatGoogleServiceError(serviceName, status) {
+        if (status === 'REQUEST_DENIED') {
+          return `${serviceName} returned REQUEST_DENIED. Ensure billing is enabled on the Google Cloud project, the required API (Geocoding API / Routes API) is enabled, and HTTP referrer restrictions allow this page URL.`;
+        }
+        return `${serviceName} failed (${status}). Try a full Nederland, CO 80466 address.`;
+      }
+
+      // Decode standard Google encoded polyline strings into { lat, lng } points for Maps Polylines
+      function decodeEncodedPolyline(encoded) {
+        if (!encoded || typeof encoded !== 'string') return [];
+        const points = [];
+        let index = 0;
+        let lat = 0;
+        let lng = 0;
+
+        while (index < encoded.length) {
+          let result = 0;
+          let shift = 0;
+          let b;
+          do {
+            b = encoded.charCodeAt(index++) - 63;
+            result |= (b & 0x1f) << shift;
+            shift += 5;
+          } while (b >= 0x20);
+          const dlat = (result & 1) !== 0 ? ~(result >> 1) : result >> 1;
+          lat += dlat;
+
+          result = 0;
+          shift = 0;
+          do {
+            b = encoded.charCodeAt(index++) - 63;
+            result |= (b & 0x1f) << shift;
+            shift += 5;
+          } while (b >= 0x20);
+          const dlng = (result & 1) !== 0 ? ~(result >> 1) : result >> 1;
+          lng += dlng;
+
+          points.push({ lat: lat * 1e-5, lng: lng * 1e-5 });
+        }
+
+        return points;
+      }
+
+      // Parse ISO 8601 duration strings (e.g., "1842s" or "1842.5s") into seconds
+      function parseDurationSeconds(durationStr) {
+        if (!durationStr) return 0;
+        const match = String(durationStr).match(/^(-?\d+(?:\.\d+)?)s$/);
+        return match ? parseFloat(match[1]) : 0;
+      }
+
+      async function geocodeAddress(rawInput) {
+        const trimmed = rawInput.trim();
+        if (!trimmed) {
+          throw new Error('Please enter a property address.');
+        }
+        if (!GOOGLE_API_KEY) {
+          throw new Error('Google Maps API key is missing.');
+        }
+
+        const hasArea = /nederland|80466|magnolia|boulder|black hawk|80422|co\b|colorado/i.test(trimmed);
+        const query = hasArea ? trimmed : `${trimmed}, Nederland, CO 80466`;
+
+        const params = new URLSearchParams({
+          address: query,
+          components: 'country:US|administrative_area:CO',
+          bounds: '39.82,-105.56|40.05,-105.24',
+          key: GOOGLE_API_KEY,
+        });
+
+        const response = await fetch(`https://maps.googleapis.com/maps/api/geocode/json?${params.toString()}`);
+        const data = await response.json().catch(() => ({}));
+
+        if (!response.ok) {
+          const errStatus = (data && data.error && data.error.status) || `HTTP_${response.status}`;
+          const errMsg = data && data.error && data.error.message;
+          throw new Error(
+            errMsg
+              ? `Address lookup error (${errStatus}): ${errMsg}`
+              : formatGoogleServiceError('Address lookup', errStatus)
+          );
+        }
+
+        if (data.status === 'OK' && Array.isArray(data.results) && data.results.length > 0) {
+          const loc = data.results[0].geometry.location;
+          return {
+            lat: Number(loc.lat),
+            lng: Number(loc.lng),
+            formattedAddress: data.results[0].formatted_address,
+          };
+        }
+
+        throw new Error(formatGoogleServiceError('Address lookup', data.status || 'ZERO_RESULTS'));
+      }
+
+      async function routeFromStation(station, target) {
+        if (!GOOGLE_API_KEY) {
+          throw new Error('Google Maps API key is missing.');
+        }
+
+        const response = await fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Goog-Api-Key': GOOGLE_API_KEY,
+            'X-Goog-FieldMask': 'routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline',
+          },
+          body: JSON.stringify({
+            origin: {
+              location: {
+                latLng: { latitude: station.lat, longitude: station.lng },
+              },
+            },
+            destination: {
+              location: {
+                latLng: { latitude: target.lat, longitude: target.lng },
+              },
+            },
+            travelMode: 'DRIVE',
+            routingPreference: 'TRAFFIC_UNAWARE',
+            polylineEncoding: 'ENCODED_POLYLINE',
+            languageCode: 'en-US',
+            units: 'IMPERIAL',
+          }),
+        });
+
+        const data = await response.json().catch(() => ({}));
+
+        if (!response.ok) {
+          const errStatus = (data && data.error && data.error.status) || `HTTP_${response.status}`;
+          const errMsg = data && data.error && data.error.message;
+          if (errStatus === 'PERMISSION_DENIED' || errStatus === 'UNAUTHENTICATED') {
+            throw new Error(formatGoogleServiceError(`Driving route from ${station.name}`, 'REQUEST_DENIED'));
+          }
+          throw new Error(
+            errMsg
+              ? `Routes API error from ${station.name} (${errStatus}): ${errMsg}`
+              : `Unable to compute driving route from ${station.name} (${errStatus}).`
+          );
+        }
+
+        const route = Array.isArray(data.routes) && data.routes[0];
+        if (!route) {
+          throw new Error(`No driving route returned from ${station.name}.`);
+        }
+
+        const distanceMeters = Number(route.distanceMeters) || 0;
+        const durationSeconds = parseDurationSeconds(route.duration);
+        const distanceMiles = distanceMeters / 1609.344;
+        const driveMinutes = durationSeconds / 60;
+        const encoded = route.polyline && route.polyline.encodedPolyline;
+        const decodedPath = decodeEncodedPolyline(encoded);
+
+        return {
+          station,
+          path:
+            decodedPath.length > 1
+              ? decodedPath
+              : [
+                  { lat: station.lat, lng: station.lng },
+                  { lat: target.lat, lng: target.lng },
+                ],
+          distanceMiles,
+          driveMinutes,
+          dispatchMinutes: DISPATCH_MINUTES,
+          totalMinutes: driveMinutes + DISPATCH_MINUTES,
+        };
+      }
+
+      function clearRouteOverlays() {
+        gRoutePolylines.forEach((line) => line.setMap(null));
+        gRoutePolylines = [];
+        if (gPropertyOverlay) {
+          gPropertyOverlay.setMap(null);
+          gPropertyOverlay = null;
+        }
+      }
+
+      function renderMapRoutes(property, estimates, shouldFit = true) {
+        latestResult = { property, estimates };
+        clearRouteOverlays();
+
+        if (!gMap || !window.google || !window.google.maps) return;
+
+        const sorted = [...estimates].sort((a, b) => a.totalMinutes - b.totalMinutes);
+        const fastestId = sorted[0] ? sorted[0].station.id : null;
+        const drawOrder = [...estimates].sort((a, b) =>
+          a.station.id === fastestId ? 1 : b.station.id === fastestId ? -1 : 0
+        );
+
+        const bounds = new window.google.maps.LatLngBounds();
+        bounds.extend({ lat: property.lat, lng: property.lng });
+
+        drawOrder.forEach((est) => {
+          const isFastest = est.station.id === fastestId;
+          est.path.forEach((pt) => bounds.extend(pt));
+
+          const polyline = new window.google.maps.Polyline({
+            path: est.path,
+            strokeColor: est.station.color,
+            strokeOpacity: isFastest ? 0.95 : 0.72,
+            strokeWeight: isFastest ? 6 : 4,
+            zIndex: isFastest ? 40 : 30,
+            map: gMap,
+          });
+
+          polyline.addListener('click', (ev) => {
+            gInfoWindow.setContent(
+              `<div style="color:#0f172a;font-size:12px;line-height:1.45;">
+                <div style="font-weight:700;font-size:13px;">${escapeHtml(est.station.name)} ${isFastest ? '(Fastest)' : ''}</div>
+                <div>Total Est.: <strong>~${est.totalMinutes.toFixed(1)} min</strong></div>
+                <div>Distance: <strong>${est.distanceMiles.toFixed(1)} mi</strong></div>
+              </div>`
+            );
+            gInfoWindow.setPosition(ev.latLng);
+            gInfoWindow.open(gMap);
+          });
+
+          gRoutePolylines.push(polyline);
+        });
+
+        gPropertyOverlay = createHtmlOverlay(
+          { lat: property.lat, lng: property.lng },
+          `<div class="map-pill pill-home">H</div>`,
+          700,
+          property.formattedAddress,
+          (anchorEl) => {
+            gInfoWindow.setContent(
+              `<div style="color:#0f172a;font-size:12px;line-height:1.45;max-width:250px;">
+                <div style="font-weight:700;font-size:13px;">Target Property</div>
+                <div>${escapeHtml(property.formattedAddress)}</div>
+                <div style="font-family:monospace;font-size:11px;color:#475569;margin-top:2px;">${property.lat.toFixed(6)}, ${property.lng.toFixed(6)}</div>
+              </div>`
+            );
+            gInfoWindow.setPosition({ lat: property.lat, lng: property.lng });
+            gInfoWindow.open({ map: gMap, anchor: anchorEl });
+          }
+        );
+
+        if (shouldFit) {
+          gMap.fitBounds(bounds, { top: 70, right: 70, bottom: 70, left: 435 });
+        }
+      }
+
+      function renderSummaryCards(property, estimates) {
+        const propCard = document.getElementById('propertyCard');
+        const propAddr = document.getElementById('propertyAddress');
+        const propCoords = document.getElementById('propertyCoords');
+        const fastestPill = document.getElementById('fastestPill');
+        const listEl = document.getElementById('stationEstimates');
+
+        const sorted = [...estimates].sort((a, b) => a.totalMinutes - b.totalMinutes);
+        const fastest = sorted[0];
+
+        propCard.classList.remove('hidden');
+        propAddr.textContent = property.formattedAddress;
+        propCoords.textContent = `${property.lat.toFixed(6)}, ${property.lng.toFixed(6)}`;
+        fastestPill.textContent = fastest ? `Fastest: ${fastest.station.shortName}` : '';
+
+        listEl.innerHTML = sorted
+          .map((est, idx) => {
+            const isFastest = idx === 0;
+            return `
+              <div class="rounded-xl ${
+                isFastest ? 'bg-emerald-950/35 border-emerald-500/50' : 'bg-slate-900/90 border-slate-800'
+              } border p-3">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                      <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${est.station.color}"></span>
+                      <span class="font-bold text-sm text-white truncate">${escapeHtml(est.station.name)}</span>
+                      ${
+                        isFastest
+                          ? '<span class="rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 px-1.5 py-0.5 text-[10px] font-bold uppercase">Fastest</span>'
+                          : ''
+                      }
+                    </div>
+                    <div class="text-[11px] text-slate-400 mt-0.5 truncate">${escapeHtml(est.station.address)}</div>
+                  </div>
+                  <div class="text-right shrink-0">
+                    <div class="font-mono text-lg font-extrabold ${isFastest ? 'text-emerald-300' : 'text-white'}">
+                      ~${est.totalMinutes.toFixed(1)} <span class="text-xs font-semibold">min</span>
+                    </div>
+                    <div class="font-mono text-[11px] text-slate-300">
+                      ${est.distanceMiles.toFixed(1)} mi
+                    </div>
+                  </div>
+                </div>
+                <div class="mt-2 pt-2 border-t border-slate-800/80 flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                  <span>
+                    Drive: <strong class="text-slate-200 font-mono">${est.driveMinutes.toFixed(1)}m</strong>
+                    + dispatch <strong class="text-amber-300 font-mono">${est.dispatchMinutes.toFixed(1)}m</strong>
+                  </span>
+                  <span class="text-[10px] text-slate-500">Google Maps</span>
+                </div>
+              </div>
+            `;
+          })
+          .join('');
+      }
+
+      async function runEstimate(addressValue, preset = null) {
+        const btn = document.getElementById('estimateBtn');
+        showStatus('info', 'Calculating ambulance routes from Boulder County Justice Center and Timberline Station 7...');
+        btn.disabled = true;
+        btn.classList.add('opacity-60');
+
+        try {
+          if (!gMap) {
+            await initMap();
+          }
+
+          const target = preset
+            ? { lat: preset.lat, lng: preset.lng, formattedAddress: preset.label }
+            : await geocodeAddress(addressValue);
+
+          const [jcEst, s7Est] = await Promise.all([
+            routeFromStation(STATIONS.justiceCenter, target),
+            routeFromStation(STATIONS.station7, target),
+          ]);
+
+          const estimates = [jcEst, s7Est];
+          renderMapRoutes(target, estimates, true);
+          renderSummaryCards(target, estimates);
+          hideStatus();
+        } catch (err) {
+          showStatus('error', err && err.message ? err.message : 'Unable to estimate response times.');
+        } finally {
+          btn.disabled = false;
+          btn.classList.remove('opacity-60');
+        }
+      }
+
+      // Build sample address buttons
+      const sampleChips = document.getElementById('sampleChips');
+      SAMPLE_PROPERTIES.forEach((item) => {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className =
+          'rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80 px-2.5 py-1 text-[11px] font-medium transition cursor-pointer';
+        chip.textContent = item.short;
+        chip.addEventListener('click', () => {
+          document.getElementById('addressInput').value = item.label;
+          runEstimate(item.label, item);
+        });
+        sampleChips.appendChild(chip);
+      });
+
+      // Map type selector
+      document.getElementById('mapTypeSelect').addEventListener('change', (e) => {
+        if (gMap) {
+          gMap.setMapTypeId(e.target.value);
+        }
+      });
+
+      // Fit view button
+      document.getElementById('fitViewBtn').addEventListener('click', () => {
+        if (latestResult && gMap && window.google && window.google.maps) {
+          const bounds = new window.google.maps.LatLngBounds();
+          bounds.extend({ lat: latestResult.property.lat, lng: latestResult.property.lng });
+          latestResult.estimates.forEach((est) => est.path.forEach((pt) => bounds.extend(pt)));
+          gMap.fitBounds(bounds, { top: 70, right: 70, bottom: 70, left: 435 });
+        } else {
+          fitMapToDefault();
+        }
+      });
+
+      // Collapse/expand panel
+      let panelHidden = false;
+      document.getElementById('togglePanelBtn').addEventListener('click', (e) => {
+        panelHidden = !panelHidden;
+        document.getElementById('panelBody').classList.toggle('hidden', panelHidden);
+        e.currentTarget.textContent = panelHidden ? 'Show' : 'Hide';
+      });
+
+      // Submit handler
+      document.getElementById('addressForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        runEstimate(document.getElementById('addressInput').value, null);
+      });
+
+      // Initialize Google Map on Roadmap and run default property estimate
+      initMap()
+        .then(() => {
+          fitMapToDefault();
+          return runEstimate(SAMPLE_PROPERTIES[0].label, SAMPLE_PROPERTIES[0]);
+        })
+        .catch((err) => {
+          showStatus(
+            'error',
+            `${err && err.message ? err.message : 'Unable to load Google Maps.'} Verify Maps JavaScript API, Geocoding API, and Routes API are enabled in Google Cloud Console.`
+          );
+        });
+    })();
+  </script>
+</body>
+</html>
